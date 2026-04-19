@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bot de Trading Pump.Fun - Monitor</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🤖 Bot de Trading Pump.Fun</h1>
+            <div class="status-indicator" id="statusIndicator">
+                <span class="status-dot" id="statusDot"></span>
+                <span id="statusText">Desconectado</span>
+            </div>
+        </header>
+
+        <div class="dashboard">
+            <!-- Controles do Bot -->
+            <div class="card">
+                <h2>Controles</h2>
+                <div class="controls">
+                    <button id="startBtn" class="btn btn-success">Iniciar Bot</button>
+                    <button id="stopBtn" class="btn btn-danger">Parar Bot</button>
+                </div>
+            </div>
+
+            <!-- Estatísticas -->
+            <div class="card">
+                <h2>Estatísticas</h2>
+                <div class="stats">
+                    <div class="stat-item">
+                        <span class="stat-label">Saldo SOL:</span>
+                        <span class="stat-value" id="balance">0.000</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">Lucro/Perda:</span>
+                        <span class="stat-value" id="profitLoss">+0.00%</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">Trades Ativos:</span>
+                        <span class="stat-value" id="activeTrades">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Configurações -->
+            <div class="card">
+                <h2>Configurações</h2>
+                <div class="config">
+                    <div class="config-item">
+                        <label for="profitTarget">Meta de Lucro (%):</label>
+                        <input type="number" id="profitTarget" value="20" min="1" max="100">
+                    </div>
+                    <div class="config-item">
+                        <label for="stopLoss">Stop Loss (%):</label>
+                        <input type="number" id="stopLoss" value="-10" min="-50" max="-1">
+                    </div>
+                    <div class="config-item">
+                        <label for="investAmount">Valor por Trade (SOL):</label>
+                        <input type="number" id="investAmount" value="0.01" min="0.001" max="1" step="0.001">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Negociações Ativas -->
+            <div class="card full-width">
+                <h2>Negociações Ativas</h2>
+                <div class="table-container">
+                    <table id="activeTradesTable">
+                        <thead>
+                            <tr>
+                                <th>Token</th>
+                                <th>Preço de Compra</th>
+                                <th>Preço Atual</th>
+                                <th>Lucro/Perda</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="activeTradesBody">
+                            <tr>
+                                <td colspan="5" class="no-data">Nenhuma negociação ativa</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Histórico de Negociações -->
+            <div class="card full-width">
+                <h2>Histórico de Negociações</h2>
+                <div class="table-container">
+                    <table id="historyTable">
+                        <thead>
+                            <tr>
+                                <th>Data/Hora</th>
+                                <th>Token</th>
+                                <th>Tipo</th>
+                                <th>Preço</th>
+                                <th>Resultado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyBody">
+                            <tr>
+                                <td colspan="5" class="no-data">Nenhuma negociação realizada</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Log de Atividades -->
+            <div class="card full-width">
+                <h2>Log de Atividades</h2>
+                <div class="log-container" id="logContainer">
+                    <div class="log-entry">Sistema iniciado - Aguardando comandos...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
+
