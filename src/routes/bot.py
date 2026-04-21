@@ -1,115 +1,135 @@
 from flask import Blueprint, jsonify, request
 from flask_cors import cross_origin
-import json
 import os
 import sys
 
-# Adiciona o diretório pai ao path para importar o bot
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+root_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+engine_dir = os.path.join(root_dir, "engine")
+
+sys.path.insert(0, engine_dir)
+sys.path.insert(0, root_dir)
 
 try:
-    from bot_integration import get_bot_state, start_bot, stop_bot
+    from bot_integration_onchain import (
+        get_bot_config,
+        get_bot_state,
+        get_bot_statistics,
+        get_trade_history,
+        start_bot,
+        stop_bot,
+        update_bot_config,
+    )
+
     BOT_AVAILABLE = True
-except ImportError:
+    print("[OK] Bot On-Chain carregado! (WebSocket Pump.fun + trade-local real)")
+except ImportError as e:
+    print(f"[WARN] Falha ao importar bot_integration_onchain: {e}")
     BOT_AVAILABLE = False
-    print("Bot integration não disponível - usando dados simulados")
 
-bot_bp = Blueprint('bot', __name__)
+bot_bp = Blueprint("bot", __name__)
 
-# Dados simulados caso o bot não esteja disponível
 mock_data = {
     "running": False,
-    "balance": 0.05432,
-    "active_trades": {
-        "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU": {
-            "purchase_price": 0.000123,
-            "current_price": 0.000145
-        }
-    },
-    "trade_history": [
-        {
-            "timestamp": "2025-01-19T18:30:00",
-            "token": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
-            "type": "COMPRA",
-            "price": 0.01,
-            "result": 0.0
-        },
-        {
-            "timestamp": "2025-01-19T18:35:00",
-            "token": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
-            "type": "VENDA",
-            "price": 0.012,
-            "result": 15.5
-        }
-    ],
-    "profit_loss": 8.2
+    "balance_sol": 0.0,
+    "active_trades": {},
+    "trade_history": [],
+    "realized_pnl_percent": 0.0,
+    "unrealized_pnl_percent": 0.0,
+    "config": {},
 }
 
-@bot_bp.route('/status', methods=['GET'])
+
+@bot_bp.route("/status", methods=["GET"])
 @cross_origin()
 def get_bot_status():
-    """Retorna o status atual do bot"""
     if BOT_AVAILABLE:
         return jsonify(get_bot_state())
-    else:
-        return jsonify(mock_data)
+    return jsonify(mock_data)
 
-@bot_bp.route('/trades', methods=['GET'])
+
+@bot_bp.route("/trades", methods=["GET"])
 @cross_origin()
 def get_trades():
-    """Retorna o histórico de negociações"""
     if BOT_AVAILABLE:
-        state = get_bot_state()
-        return jsonify(state.get("trade_history", []))
-    else:
-        return jsonify(mock_data["trade_history"])
+        return jsonify(get_bot_state().get("trade_history", []))
+    return jsonify(mock_data["trade_history"])
 
-@bot_bp.route('/active-trades', methods=['GET'])
+
+@bot_bp.route("/active-trades", methods=["GET"])
 @cross_origin()
 def get_active_trades():
-    """Retorna as negociações ativas"""
     if BOT_AVAILABLE:
-        state = get_bot_state()
-        return jsonify(state.get("active_trades", {}))
-    else:
-        return jsonify(mock_data["active_trades"])
+        return jsonify(get_bot_state().get("active_trades", {}))
+    return jsonify(mock_data["active_trades"])
 
-@bot_bp.route('/start', methods=['POST'])
+
+@bot_bp.route("/start", methods=["POST"])
 @cross_origin()
 def start_bot_route():
-    """Inicia o bot"""
     if BOT_AVAILABLE:
-        start_bot()
-        return jsonify({"message": "Bot iniciado com sucesso", "status": "running"})
-    else:
-        mock_data["running"] = True
-        return jsonify({"message": "Bot iniciado com sucesso (modo simulado)", "status": "running"})
+        result = start_bot()
+        state = get_bot_state()
+        return jsonify({
+            "message": "Bot iniciado com sucesso",
+            "status": "running",
+            "execution_mode": state.get("execution_mode", "unknown"),
+            "paper_trading": state.get("paper_trading", False),
+            "warning": state.get("warning", ""),
+            "config": state.get("config", {}),
+            "result": result,
+        })
+    return jsonify({"message": "Bot indisponivel", "status": "error"}), 503
 
-@bot_bp.route('/stop', methods=['POST'])
+
+@bot_bp.route("/stop", methods=["POST"])
 @cross_origin()
 def stop_bot_route():
-    """Para o bot"""
     if BOT_AVAILABLE:
-        stop_bot()
-        return jsonify({"message": "Bot parado com sucesso", "status": "stopped"})
-    else:
-        mock_data["running"] = False
-        return jsonify({"message": "Bot parado com sucesso (modo simulado)", "status": "stopped"})
+        return jsonify(stop_bot())
+    return jsonify({"message": "Bot indisponivel", "status": "error"}), 503
 
-@bot_bp.route('/config', methods=['GET', 'POST'])
+
+@bot_bp.route("/config", methods=["GET", "POST"])
 @cross_origin()
 def bot_config():
-    """Obtém ou atualiza a configuração do bot"""
-    if request.method == 'GET':
-        config = {
-            "profit_percentage": 20,
-            "stop_loss_percentage": -10,
-            "amount_to_invest": 0.01,
-            "min_sol_balance": 0.01
-        }
-        return jsonify(config)
-    
-    elif request.method == 'POST':
-        # Atualizar configuração (implementar conforme necessário)
-        return jsonify({"message": "Configuração atualizada com sucesso"})
+    if not BOT_AVAILABLE:
+        if request.method == "GET":
+            return jsonify(mock_data["config"])
+        return jsonify({"message": "Bot indisponivel", "status": "error"}), 503
 
+    if request.method == "GET":
+        return jsonify(get_bot_config())
+
+    payload = request.get_json(silent=True) or {}
+    updated = update_bot_config(payload)
+    return jsonify({
+        "message": "Configuracao atualizada com sucesso",
+        "config": updated,
+    })
+
+
+@bot_bp.route("/statistics", methods=["GET"])
+@cross_origin()
+def get_statistics():
+    if BOT_AVAILABLE:
+        return jsonify(get_bot_statistics())
+    return jsonify({
+        "running": False,
+        "balance_sol": 0.0,
+        "positions_open": 0,
+        "trades_closed": 0,
+        "realized_profit_sol": 0.0,
+        "realized_pnl_percent": 0.0,
+        "unrealized_profit_sol": 0.0,
+        "unrealized_pnl_percent": 0.0,
+        "daily_loss_sol": 0.0,
+    })
+
+
+@bot_bp.route("/history", methods=["GET"])
+@cross_origin()
+def get_history():
+    if BOT_AVAILABLE:
+        limit = request.args.get("limit", 100, type=int)
+        return jsonify(get_trade_history(limit))
+    return jsonify(mock_data["trade_history"])

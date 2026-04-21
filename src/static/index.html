@@ -4,12 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Bot de Trading Pump.Fun - Monitor</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20260421b">
 </head>
 <body>
     <div class="container">
         <header>
-            <h1>🤖 Bot de Trading Pump.Fun</h1>
+            <h1>Bot de Trading Pump.Fun</h1>
             <div class="status-indicator" id="statusIndicator">
                 <span class="status-dot" id="statusDot"></span>
                 <span id="statusText">Desconectado</span>
@@ -17,26 +17,29 @@
         </header>
 
         <div class="dashboard">
-            <!-- Controles do Bot -->
             <div class="card">
                 <h2>Controles</h2>
                 <div class="controls">
                     <button id="startBtn" class="btn btn-success">Iniciar Bot</button>
                     <button id="stopBtn" class="btn btn-danger">Parar Bot</button>
+                    <button id="saveConfigBtn" class="btn">Salvar Config</button>
                 </div>
             </div>
 
-            <!-- Estatísticas -->
             <div class="card">
-                <h2>Estatísticas</h2>
+                <h2>Estatisticas</h2>
                 <div class="stats">
                     <div class="stat-item">
                         <span class="stat-label">Saldo SOL:</span>
-                        <span class="stat-value" id="balance">0.000</span>
+                        <span class="stat-value" id="balance">0.000000</span>
                     </div>
                     <div class="stat-item">
-                        <span class="stat-label">Lucro/Perda:</span>
-                        <span class="stat-value" id="profitLoss">+0.00%</span>
+                        <span class="stat-label">PnL Realizado:</span>
+                        <span class="stat-value" id="realizedPnl">+0.00%</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">PnL Nao Realizado:</span>
+                        <span class="stat-value" id="unrealizedPnl">+0.00%</span>
                     </div>
                     <div class="stat-item">
                         <span class="stat-label">Trades Ativos:</span>
@@ -45,12 +48,11 @@
                 </div>
             </div>
 
-            <!-- Configurações -->
             <div class="card">
-                <h2>Configurações</h2>
+                <h2>Configuracoes</h2>
                 <div class="config">
                     <div class="config-item">
-                        <label for="profitTarget">Meta de Lucro (%):</label>
+                        <label for="profitTarget">Take Profit (%):</label>
                         <input type="number" id="profitTarget" value="20" min="1" max="100">
                     </div>
                     <div class="config-item">
@@ -59,58 +61,65 @@
                     </div>
                     <div class="config-item">
                         <label for="investAmount">Valor por Trade (SOL):</label>
-                        <input type="number" id="investAmount" value="0.01" min="0.001" max="1" step="0.001">
+                        <input type="number" id="investAmount" value="0.001" min="0.0001" max="1" step="0.0001">
+                    </div>
+                    <div class="config-item">
+                        <label for="maxConcurrentTrades">Max Trades Simultaneos:</label>
+                        <input type="number" id="maxConcurrentTrades" value="5" min="1" max="20">
+                    </div>
+                    <div class="config-item">
+                        <label for="minScoreToBuy">Score Minimo:</label>
+                        <input type="number" id="minScoreToBuy" value="67" min="1" max="100" step="0.5">
                     </div>
                 </div>
             </div>
 
-            <!-- Negociações Ativas -->
             <div class="card full-width">
-                <h2>Negociações Ativas</h2>
+                <h2>Negociacoes Ativas</h2>
                 <div class="table-container">
                     <table id="activeTradesTable">
                         <thead>
                             <tr>
                                 <th>Token</th>
-                                <th>Preço de Compra</th>
-                                <th>Preço Atual</th>
-                                <th>Lucro/Perda</th>
+                                <th>Preco Entrada</th>
+                                <th>Preco Atual</th>
+                                <th>PnL</th>
+                                <th>Score</th>
                                 <th>Status</th>
                             </tr>
                         </thead>
                         <tbody id="activeTradesBody">
                             <tr>
-                                <td colspan="5" class="no-data">Nenhuma negociação ativa</td>
+                                <td colspan="6" class="no-data">Nenhuma negociacao ativa</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
             </div>
 
-            <!-- Histórico de Negociações -->
             <div class="card full-width">
-                <h2>Histórico de Negociações</h2>
+                <h2>Historico de Negociacoes</h2>
                 <div class="table-container">
                     <table id="historyTable">
                         <thead>
                             <tr>
                                 <th>Data/Hora</th>
                                 <th>Token</th>
-                                <th>Tipo</th>
-                                <th>Preço</th>
-                                <th>Resultado</th>
+                                <th>Saida</th>
+                                <th>Preco</th>
+                                <th>PnL %</th>
+                                <th>PnL SOL</th>
                             </tr>
                         </thead>
                         <tbody id="historyBody">
                             <tr>
-                                <td colspan="5" class="no-data">Nenhuma negociação realizada</td>
+                                <td colspan="6" class="no-data">Nenhuma negociacao realizada</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
             </div>
 
-            <!-- Log de Atividades -->
             <div class="card full-width">
                 <h2>Log de Atividades</h2>
                 <div class="log-container" id="logContainer">
@@ -120,7 +129,6 @@
         </div>
     </div>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=20260421b"></script>
 </body>
 </html>
-
