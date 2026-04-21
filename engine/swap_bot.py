@@ -4,6 +4,7 @@ import json
 import requests
 import base64
 import base58
+import os
 from solana.rpc.api import Client
 from solders.transaction import Transaction
 from solders.keypair import Keypair
@@ -107,7 +108,7 @@ if __name__ == "__main__":
     whale_addresses = ["5neYFvQdwJGBPqW3jXYVTQ4MkTucyYzRe4F56bqj4pLF", "CCNPR6rX3H3dQT7a9Qt8yGyBmEpPAFBRGvsow2fhVXdB"]
     bot = CopyTradingBot(whale_addresses, min_sol_balance=2.0,
                          rpc_url="https://api.mainnet-beta.solana.com",
-                         private_key="3GfRYHRhpUVhhtwiyhuRcMavH9RFe1VtaJN6gCz5w4sJcgv7VXaX19yKoQtgLBxVqk5yL46XkL863xtBWwybUpVL")
+                         private_key_c4=os.getenv("PRIVATE_KEY_C4"))
     print("Iniciando Copy Trading Bot...")
     if bot.wallet is None:
         print("Chave privada inválida. Verifique a configuração.")
@@ -120,5 +121,5 @@ if __name__ == "__main__":
             bot.loop = asyncio.get_event_loop()
             bot.loop.run_until_complete(bot.connect_ws())
             bot.loop.run_forever()
-    private_key = "3GfRYHRhpUVhhtwiyhuRcMavH9RFe1VtaJN6gCz5w4sJcgv7VXaX19yKoQtgLBxVqk5yL46XkL863xtBWwybUpVL"
+    private_key_c4 = os.getenv("PRIVATE_KEY_C4")
     asyncio.run(bot.connect_ws())

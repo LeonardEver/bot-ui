@@ -17,12 +17,10 @@ import aiohttp
 import requests
 import websockets
 from solana.rpc.api import Client
-from solana.rpc.commitment import Processed
-from solana.rpc.types import TxOpts
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
-from solders.signature import Signature
 from solders.transaction import VersionedTransaction
+from direct_rpc_executor import DirectRpcTransactionExecutor
 
 # ============================================
 # CONFIGURATION
@@ -33,11 +31,9 @@ PUMP_WS_URL = "wss://pumpportal.fun/api/data"
 PUMP_TRADE_LOCAL_URL = "https://pumpportal.fun/api/trade-local"
 DB_PATH = os.getenv("BOT_DB_PATH", os.path.join(os.path.dirname(__file__), "..", "src", "bot_trades.db"))
 
-WALLET_PRIVATE_KEY = os.getenv(
-    "WALLET_PRIVATE_KEY",
-    "5cWjnYhoXvEAPQudvoDWZsLJztVXeAKzGjNkB1JDj53Crkg71fd4GsrVfgUV5BjfosotHMDZ8XHvGkN3V7QLgT7K",
-)
-PUMP_FUN_PROGRAM = Pubkey.from_string("6EF8rQNWhJcu7jmxgXMjFycKoLvDr6AEgnxKFXgF5FAq")
+WALLET_PRIVATE_KEY = os.getenv("WALLET_PRIVATE_KEY")
+PUMP_FUN_PROGRAM = Pubkey.from_string(os.getenv("PUMP_PROGRAM"))
+RAYDIUM_PROGRAM = Pubkey.from_string(os.getenv("RAYDIUM_PROGRAM"))
 
 AMOUNT_TO_INVEST = float(os.getenv("AMOUNT_TO_INVEST_SOL", "0.001"))
 SLIPPAGE_PERCENT = int(os.getenv("SLIPPAGE_PERCENT", "15"))
@@ -315,6 +311,7 @@ class OnChainBot:
         self.ws = None
         self.http_timeout = aiohttp.ClientTimeout(total=20)
         self.background_tasks: Dict[str, asyncio.Task] = {}
+        self.tx_executor = DirectRpcTransactionExecutor()
 
         print("[OK] Bot Pump.Fun inicializado")
         print(f"    Wallet: {self.wallet.pubkey()}")
@@ -713,15 +710,16 @@ class OnChainBot:
 
                 unsigned_tx = VersionedTransaction.from_bytes(raw_response)
                 signed_tx = VersionedTransaction(unsigned_tx.message, [self.wallet])
-                tx_opts = TxOpts(skip_preflight=(attempt > 1), preflight_commitment=Processed, max_retries=3)
-                send_response = self.client.send_raw_transaction(bytes(signed_tx), opts=tx_opts)
-                signature = str(send_response.value)
-
-                try:
-                    self.client.confirm_transaction(Signature.from_string(signature), sleep_seconds=0.5)
-                except Exception as e:
-                    print(f"[WARN] Nao foi possivel confirmar a TX imediatamente: {e}")
-                return signature
+                result = await asyncio.to_thread(
+                    self.tx_executor.send_signed_transaction,
+                    bytes(signed_tx),
+                    True,
+                    True,
+                    3,
+                )
+                if not result.success:
+                    raise RuntimeError(result.error or "falha no executor RPC/Jito")
+                return result.signature
             except Exception as e:
                 last_error = e
                 error_text = str(e)

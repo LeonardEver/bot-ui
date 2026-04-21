@@ -16,6 +16,7 @@ import json
 import ssl
 import base58
 import sqlite3
+import os
 import aiohttp
 import websockets
 from datetime import datetime, timedelta
@@ -41,8 +42,8 @@ RPC_URL = "https://mainnet.helius-rpc.com/?api-key=YOUR_HELIUS_API_KEY"
 RPC_WS_URL = "wss://mainnet.helius-rpc.com/?api-key=YOUR_HELIUS_API_KEY"
 
 # TOKENOMICS PUMP.FUN (real)
-PUMP_PROGRAM = "6EF8rQNWhJcu7jmxgXMjFycKoLvDr6AEgnxKFXgF5FAq"
-RAYDIUM_PROGRAM = "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp"
+PUMP_PROGRAM = os.getenv("PUMP_PROGRAM")
+RAYDIUM_PROGRAM = os.getenv("RAYDIUM_PROGRAM")
 
 # ENDPOINTS CORRETOS PUMP.FUN
 # ✅ POST /api/onChainMetadata/addr

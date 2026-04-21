@@ -7,6 +7,7 @@ Identifica aonde o problema está
 import asyncio
 import json
 import ssl
+import os
 import base58
 import websockets
 from datetime import datetime
@@ -14,10 +15,10 @@ from solana.rpc.api import Client
 from solders.keypair import Keypair
 
 # Configurações
-RPC_URL = "https://api.mainnet-beta.solana.com"
-WALLET_PRIVATE_KEY = "5cWjnYhoXvEAPQudvoDWZsLJztVXeAKzGjNkB1JDj53Crkg71fd4GsrVfgUV5BjfosotHMDZ8XHvGkN3V7QLgT7K"
-PUMP_FUN_API_URL = "https://pumpportal.fun/api/trade"
-API_KEY = "c5cq8jj7f9k72rhrc9tmeya59xq48juqcx7pavvkb9w42tvja9t6uk2hddtqjgah71t5mkjuctuqjghhdh36wkb69mu7jkbrdn2qjxkcdnq6mxb8e0tpawa75xjmau2d8xh62hku84ykueth6ucvma9tmahtb9cu5avhtem9xj4wnbjewqk8v236n770nuadtbn4e319hkkuf8"
+RPC_URL =  os.getenv("RPC_URL")
+WALLET_PRIVATE_KEY = os.getenv("WALLET_PRIVATE_KEY")
+PUMP_FUN_API_URL = os.getenv("PUMP_FUN_API_URL")
+API_KEY = os.getenv("API_KEY")
 
 def print_section(title):
     """Imprime um titulo de secao"""
