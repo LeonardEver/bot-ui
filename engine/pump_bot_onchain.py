@@ -20,7 +20,10 @@ from solana.rpc.api import Client
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
 from solders.transaction import VersionedTransaction
+from env_loader import load_local_env
 from direct_rpc_executor import DirectRpcTransactionExecutor
+
+load_local_env(os.path.dirname(__file__))
 
 # ============================================
 # CONFIGURATION
@@ -32,8 +35,8 @@ PUMP_TRADE_LOCAL_URL = "https://pumpportal.fun/api/trade-local"
 DB_PATH = os.getenv("BOT_DB_PATH", os.path.join(os.path.dirname(__file__), "..", "src", "bot_trades.db"))
 
 WALLET_PRIVATE_KEY = os.getenv("WALLET_PRIVATE_KEY")
-PUMP_FUN_PROGRAM = Pubkey.from_string(os.getenv("PUMP_PROGRAM"))
-RAYDIUM_PROGRAM = Pubkey.from_string(os.getenv("RAYDIUM_PROGRAM"))
+PUMP_FUN_PROGRAM = Pubkey.from_string(os.getenv("PUMP_PROGRAM", "6EF8rQNWhJcu7jmxgXMjFycKoLvDr6AEgnxKFXgF5FAq"))
+RAYDIUM_PROGRAM = Pubkey.from_string(os.getenv("RAYDIUM_PROGRAM", "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp"))
 
 AMOUNT_TO_INVEST = float(os.getenv("AMOUNT_TO_INVEST_SOL", "0.001"))
 SLIPPAGE_PERCENT = int(os.getenv("SLIPPAGE_PERCENT", "15"))
@@ -76,6 +79,11 @@ class Token:
     created_at: datetime
     initial_price: float = 0.0
     initial_liquidity_sol: float = 0.0
+    launch_detected_at: str = ""
+
+    def __post_init__(self):
+        if not self.launch_detected_at:
+            self.launch_detected_at = self.created_at.isoformat()
 
 
 @dataclass
@@ -112,6 +120,12 @@ class CandidateState:
     top10_holder_pct: float = 100.0
     holder_distribution_score: float = 0.0
     largest_accounts_loaded: bool = False
+    mint_authority_renounced: bool = False
+    freeze_authority_disabled: bool = False
+    token_supply: float = 0.0
+    security_score: float = 0.0
+    audit_flags: List[str] = field(default_factory=list)
+    audit_loaded: bool = False
 
     def __post_init__(self):
         if not self.last_activity_at:
@@ -137,6 +151,11 @@ class TradePosition:
     sell_signature: str = ""
     last_update_at: str = ""
     exit_reason: str = ""
+    launch_to_entry_ms: int = 0
+    tx_submit_latency_ms: int = 0
+    execution_endpoint: str = ""
+    execution_via: str = ""
+    audit_flags: List[str] = field(default_factory=list)
 
     def __post_init__(self):
         if self.current_price <= 0:
@@ -183,10 +202,28 @@ class TradeStore:
                 sell_signature TEXT,
                 candidate_score REAL,
                 exit_reason TEXT,
-                created_at TEXT
+                created_at TEXT,
+                launch_to_entry_ms INTEGER DEFAULT 0,
+                buy_submit_latency_ms INTEGER DEFAULT 0,
+                sell_submit_latency_ms INTEGER DEFAULT 0,
+                execution_endpoint TEXT DEFAULT '',
+                execution_via TEXT DEFAULT '',
+                audit_flags TEXT DEFAULT '[]'
             )
             """
         )
+        cursor.execute("PRAGMA table_info(closed_trades)")
+        existing = {row[1] for row in cursor.fetchall()}
+        for column in (
+            ("launch_to_entry_ms", "INTEGER DEFAULT 0"),
+            ("buy_submit_latency_ms", "INTEGER DEFAULT 0"),
+            ("sell_submit_latency_ms", "INTEGER DEFAULT 0"),
+            ("execution_endpoint", "TEXT DEFAULT ''"),
+            ("execution_via", "TEXT DEFAULT ''"),
+            ("audit_flags", "TEXT DEFAULT '[]'"),
+        ):
+            if column[0] not in existing:
+                cursor.execute(f"ALTER TABLE closed_trades ADD COLUMN {column[0]} {column[1]}")
         conn.commit()
         conn.close()
 
@@ -199,8 +236,9 @@ class TradeStore:
                 token, mint, entry_time, exit_time, entry_price, exit_price,
                 entry_amount_sol, exit_value_sol, quantity_tokens, profit_percent,
                 profit_sol, buy_signature, sell_signature, candidate_score,
-                exit_reason, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                exit_reason, created_at, launch_to_entry_ms, buy_submit_latency_ms,
+                sell_submit_latency_ms, execution_endpoint, execution_via, audit_flags
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 trade.get("token"),
@@ -219,6 +257,12 @@ class TradeStore:
                 trade.get("candidate_score"),
                 trade.get("exit_reason"),
                 trade.get("timestamp"),
+                trade.get("launch_to_entry_ms", 0),
+                trade.get("buy_submit_latency_ms", 0),
+                trade.get("sell_submit_latency_ms", 0),
+                trade.get("execution_endpoint", ""),
+                trade.get("execution_via", ""),
+                json.dumps(trade.get("audit_flags", [])),
             ),
         )
         conn.commit()
@@ -232,7 +276,8 @@ class TradeStore:
             SELECT token, mint, entry_time, exit_time, entry_price, exit_price,
                    entry_amount_sol, exit_value_sol, quantity_tokens, profit_percent,
                    profit_sol, buy_signature, sell_signature, candidate_score,
-                   exit_reason, created_at
+                   exit_reason, created_at, launch_to_entry_ms, buy_submit_latency_ms,
+                   sell_submit_latency_ms, execution_endpoint, execution_via, audit_flags
             FROM closed_trades
             ORDER BY id DESC
             LIMIT ?
@@ -262,6 +307,12 @@ class TradeStore:
                     "candidate_score": row[13],
                     "exit_reason": row[14],
                     "timestamp": row[15],
+                    "launch_to_entry_ms": row[16] or 0,
+                    "buy_submit_latency_ms": row[17] or 0,
+                    "sell_submit_latency_ms": row[18] or 0,
+                    "execution_endpoint": row[19] or "",
+                    "execution_via": row[20] or "",
+                    "audit_flags": json.loads(row[21] or "[]"),
                     "duration": max(0.0, (datetime.fromisoformat(row[3]) - datetime.fromisoformat(row[2])).total_seconds())
                     if row[2] and row[3]
                     else 0.0,
@@ -280,6 +331,12 @@ class OnChainBot:
     """Real trading bot using PumpPortal Local Trading API + PumpPortal WebSocket."""
 
     def __init__(self):
+        if not WALLET_PRIVATE_KEY:
+            raise RuntimeError(
+                "WALLET_PRIVATE_KEY nao foi carregada. Coloque a chave no arquivo .env do projeto, "
+                "na raiz do repo, em bot-ui/.env ou em .venv/.env."
+            )
+
         self.client = Client(RPC_URL)
         self.wallet = Keypair.from_base58_string(WALLET_PRIVATE_KEY)
         self.running = False
@@ -495,6 +552,57 @@ class OnChainBot:
         except Exception:
             return 100.0, 100.0
 
+    def _fetch_token_security_sync(self, mint: str) -> Dict:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "getAccountInfo",
+            "params": [mint, {"encoding": "jsonParsed"}],
+        }
+        try:
+            response = requests.post(RPC_URL, json=payload, timeout=15)
+            response.raise_for_status()
+            data = response.json()
+            info = (
+                data.get("result", {})
+                .get("value", {})
+                .get("data", {})
+                .get("parsed", {})
+                .get("info", {})
+            )
+            mint_authority = info.get("mintAuthority")
+            freeze_authority = info.get("freezeAuthority")
+            supply = self._safe_float(info.get("supply"), 0.0)
+            decimals = int(info.get("decimals", 0) or 0)
+            ui_supply = supply / (10 ** decimals) if decimals >= 0 else 0.0
+            audit_flags = []
+            if mint_authority:
+                audit_flags.append("mint_authority_active")
+            if freeze_authority:
+                audit_flags.append("freeze_authority_active")
+
+            security_score = 100.0
+            if mint_authority:
+                security_score -= 45.0
+            if freeze_authority:
+                security_score -= 35.0
+
+            return {
+                "mint_authority_renounced": not bool(mint_authority),
+                "freeze_authority_disabled": not bool(freeze_authority),
+                "token_supply": ui_supply,
+                "security_score": max(0.0, security_score),
+                "audit_flags": audit_flags,
+            }
+        except Exception:
+            return {
+                "mint_authority_renounced": False,
+                "freeze_authority_disabled": False,
+                "token_supply": 0.0,
+                "security_score": 0.0,
+                "audit_flags": ["security_check_failed"],
+            }
+
     async def _enrich_candidate_distribution(self, mint: str):
         candidate = self.candidates.get(mint)
         if not candidate or candidate.largest_accounts_loaded:
@@ -507,6 +615,23 @@ class OnChainBot:
         candidate.top10_holder_pct = top10_holder_pct
         candidate.holder_distribution_score = self._score_distribution(candidate)
         candidate.largest_accounts_loaded = True
+
+    async def _enrich_candidate_security(self, mint: str):
+        candidate = self.candidates.get(mint)
+        if not candidate or candidate.audit_loaded:
+            return
+
+        audit = await asyncio.to_thread(self._fetch_token_security_sync, mint)
+        candidate = self.candidates.get(mint)
+        if candidate is None:
+            return
+
+        candidate.mint_authority_renounced = bool(audit.get("mint_authority_renounced"))
+        candidate.freeze_authority_disabled = bool(audit.get("freeze_authority_disabled"))
+        candidate.token_supply = self._safe_float(audit.get("token_supply"))
+        candidate.security_score = self._safe_float(audit.get("security_score"))
+        candidate.audit_flags = list(audit.get("audit_flags", []))
+        candidate.audit_loaded = True
 
     def _score_distribution(self, candidate: CandidateState) -> float:
         top_holder_component = self._clamp(100 - (candidate.top_holder_pct * 2.5))
@@ -560,15 +685,17 @@ class OnChainBot:
         momentum_score = self._clamp((candidate.momentum_percent / 12.0) * 100) if candidate.momentum_percent > 0 else 0.0
         flow_score = self._clamp((candidate.buy_sell_ratio / 2.0) * 100)
         distribution_score = candidate.holder_distribution_score if candidate.largest_accounts_loaded else 45.0
+        security_score = candidate.security_score if candidate.audit_loaded else 35.0
 
         score = (
-            liquidity_score * 0.18
-            + volume_score * 0.18
-            + buyer_growth_score * 0.17
-            + distribution_score * 0.15
-            + momentum_score * 0.16
-            + flow_score * 0.10
-            + trade_frequency_score * 0.06
+            liquidity_score * 0.16
+            + volume_score * 0.17
+            + buyer_growth_score * 0.15
+            + distribution_score * 0.13
+            + momentum_score * 0.14
+            + flow_score * 0.09
+            + trade_frequency_score * 0.05
+            + security_score * 0.11
         )
 
         breakdown = {
@@ -579,6 +706,7 @@ class OnChainBot:
             "momentum": round(momentum_score, 2),
             "buy_sell_flow": round(flow_score, 2),
             "trade_frequency": round(trade_frequency_score, 2),
+            "security": round(security_score, 2),
         }
         return round(score, 2), breakdown
 
@@ -602,6 +730,10 @@ class OnChainBot:
             return False, "top holder concentrado demais"
         if candidate.top10_holder_pct > 80:
             return False, "top 10 holders concentrados demais"
+        if candidate.audit_loaded and not candidate.mint_authority_renounced:
+            return False, "mint authority ativa"
+        if candidate.audit_loaded and not candidate.freeze_authority_disabled:
+            return False, "freeze authority ativa"
         return True, ""
 
     async def _try_acquire_trade_slot(self) -> bool:
@@ -680,7 +812,12 @@ class OnChainBot:
 
     async def _build_and_send_trade(self, action: str, mint: str, amount, denominated_in_sol: bool) -> str:
         if self.paper_trading:
-            return f"paper-{action}-{mint[:8]}-{int(self._now().timestamp())}"
+            return {
+                "signature": f"paper-{action}-{mint[:8]}-{int(self._now().timestamp())}",
+                "latency_ms": 0,
+                "endpoint": "paper",
+                "via": "paper",
+            }
 
         request_body = {
             "publicKey": str(self.wallet.pubkey()),
@@ -719,7 +856,12 @@ class OnChainBot:
                 )
                 if not result.success:
                     raise RuntimeError(result.error or "falha no executor RPC/Jito")
-                return result.signature
+                return {
+                    "signature": result.signature,
+                    "latency_ms": result.latency_ms,
+                    "endpoint": result.endpoint,
+                    "via": result.via,
+                }
             except Exception as e:
                 last_error = e
                 error_text = str(e)
@@ -731,7 +873,7 @@ class OnChainBot:
 
         raise last_error if last_error else RuntimeError("Falha desconhecida ao enviar trade")
 
-    async def buy_token(self, token: Token) -> str:
+    async def buy_token(self, token: Token) -> Dict:
         print(f"[*] Comprando {token.symbol}...")
         return await self._build_and_send_trade(
             action="buy",
@@ -740,7 +882,7 @@ class OnChainBot:
             denominated_in_sol=True,
         )
 
-    async def sell_token(self, mint: str, percentage: float = 1.0) -> str:
+    async def sell_token(self, mint: str, percentage: float = 1.0) -> Dict:
         position = self.open_positions.get(mint)
         symbol = position.token.symbol if position else mint[:8]
         print(f"[*] Vendendo {int(percentage * 100)}% de {symbol}...")
@@ -761,6 +903,21 @@ class OnChainBot:
         )
         self.candidates[token.mint] = candidate
         self.background_tasks[f"enrich:{token.mint}"] = asyncio.create_task(self._enrich_candidate_distribution(token.mint))
+        self.background_tasks[f"audit:{token.mint}"] = asyncio.create_task(self._enrich_candidate_security(token.mint))
+
+    def _set_candidate_status(self, candidate: CandidateState, status: str, reason: str = ""):
+        previous_status = candidate.status
+        previous_reason = candidate.decision_reason
+        candidate.status = status
+        candidate.decision_reason = reason
+
+        if previous_status != status or previous_reason != reason:
+            symbol = candidate.token.symbol or candidate.token.name or candidate.token.mint[:8]
+            score = f"{candidate.score:.2f}"
+            print(
+                f"[CANDIDATE] {symbol} {candidate.token.mint[:12]}... -> {status.upper()} | "
+                f"score={score} | reason={reason or '-'}"
+            )
 
     def _record_candidate_trade(self, mint: str, data: Dict):
         candidate = self.candidates.get(mint)
@@ -792,14 +949,12 @@ class OnChainBot:
 
         can_enter, reason = self._passes_entry_gates(candidate)
         if not can_enter:
-            candidate.status = "watching"
-            candidate.decision_reason = reason
+            self._set_candidate_status(candidate, "watching", reason)
             return
 
         dead, dead_reason = self._is_dead_candidate(candidate)
         if dead:
-            candidate.status = "dead"
-            candidate.decision_reason = dead_reason
+            self._set_candidate_status(candidate, "dead", dead_reason)
             await self._unsubscribe_token_trades(candidate.token.mint)
             return
 
@@ -808,21 +963,18 @@ class OnChainBot:
 
         balance = self.get_balance()
         if balance < self.amount_to_invest_sol:
-            candidate.status = "rejected"
-            candidate.decision_reason = "saldo insuficiente"
+            self._set_candidate_status(candidate, "rejected", "saldo insuficiente")
             return
 
         if self.daily_loss >= self.max_daily_loss:
-            candidate.status = "rejected"
-            candidate.decision_reason = "circuit breaker diario"
+            self._set_candidate_status(candidate, "rejected", "circuit breaker diario")
             return
 
         if not await self._try_acquire_trade_slot():
-            candidate.status = "queued"
-            candidate.decision_reason = "limite de trades simultaneos"
+            self._set_candidate_status(candidate, "queued", "limite de trades simultaneos")
             return
 
-        candidate.status = "pending"
+        self._set_candidate_status(candidate, "pending", f"score {candidate.score:.2f}")
         self.pending_trades[candidate.token.mint] = {
             "side": "buy",
             "score": candidate.score,
@@ -830,7 +982,7 @@ class OnChainBot:
         }
 
         try:
-            buy_signature = await self.buy_token(candidate.token)
+            buy_result = await self.buy_token(candidate.token)
             await asyncio.sleep(2)
             quantity_tokens = self.get_token_balance(candidate.token.mint)
             if quantity_tokens <= 0 and not self.paper_trading:
@@ -846,24 +998,32 @@ class OnChainBot:
                 entry_amount_sol=self.amount_to_invest_sol,
                 quantity_tokens=quantity_tokens,
                 entry_time=self._now(),
-                buy_signature=buy_signature,
+                buy_signature=buy_result["signature"],
                 candidate_score=candidate.score,
+                launch_to_entry_ms=max(
+                    0,
+                    int((self._now() - candidate.token.created_at).total_seconds() * 1000),
+                ),
+                tx_submit_latency_ms=int(buy_result.get("latency_ms", 0)),
+                execution_endpoint=str(buy_result.get("endpoint", "")),
+                execution_via=str(buy_result.get("via", "")),
+                audit_flags=list(candidate.audit_flags),
             )
             self.open_positions[candidate.token.mint] = position
-            candidate.status = "bought"
-            candidate.decision_reason = f"score {candidate.score:.2f}"
+            self._set_candidate_status(candidate, "bought", f"score {candidate.score:.2f}")
             print(f"[OK] Compra realizada: {candidate.token.symbol}")
-            print(f"     TX: {buy_signature}")
+            print(f"     TX: {buy_result['signature']}")
             print(f"     Score: {candidate.score:.2f}")
+            print(f"     Launch->Entry: {position.launch_to_entry_ms} ms")
+            print(f"     Tx Submit Latency: {position.tx_submit_latency_ms} ms")
         except Exception as e:
-            candidate.status = "rejected"
-            candidate.decision_reason = str(e)
+            self._set_candidate_status(candidate, "rejected", str(e))
             print(f"[ERRO] Erro ao comprar {candidate.token.symbol}: {e}")
             self._release_trade_slot()
         finally:
             self.pending_trades.pop(candidate.token.mint, None)
 
-    async def _finalize_position(self, mint: str, sell_signature: str, exit_reason: str):
+    async def _finalize_position(self, mint: str, sell_result: Dict, exit_reason: str):
         position = self.open_positions.get(mint)
         if not position:
             return
@@ -886,12 +1046,18 @@ class OnChainBot:
             "profit_percent": round(profit_percent, 2),
             "profit_sol": round(profit_sol, 6),
             "buy_signature": position.buy_signature,
-            "sell_signature": sell_signature,
+            "sell_signature": sell_result.get("signature"),
             "candidate_score": round(position.candidate_score, 2),
             "exit_reason": exit_reason,
             "timestamp": self._now().isoformat(),
             "duration": max(0.0, (self._now() - position.entry_time).total_seconds()),
             "paper_trade": self.paper_trading,
+            "launch_to_entry_ms": position.launch_to_entry_ms,
+            "buy_submit_latency_ms": position.tx_submit_latency_ms,
+            "sell_submit_latency_ms": int(sell_result.get("latency_ms", 0)),
+            "execution_endpoint": position.execution_endpoint,
+            "execution_via": position.execution_via,
+            "audit_flags": list(position.audit_flags),
         }
 
         self.closed_trades.append(trade)
@@ -909,8 +1075,8 @@ class OnChainBot:
             return
 
         try:
-            sell_signature = await self.sell_token(mint, 1.0)
-            await self._finalize_position(mint, sell_signature, reason)
+            sell_result = await self.sell_token(mint, 1.0)
+            await self._finalize_position(mint, sell_result, reason)
             print(f"[OK] Posicao fechada: {position.token.symbol} | {reason}")
         except Exception as e:
             print(f"[ERRO] Falha ao vender {position.token.symbol}: {e}")
@@ -956,8 +1122,7 @@ class OnChainBot:
 
             dead, dead_reason = self._is_dead_candidate(candidate)
             if candidate_age >= MIN_OBSERVATION_SECONDS and dead and candidate.status == "watching":
-                candidate.status = "dead"
-                candidate.decision_reason = dead_reason
+                self._set_candidate_status(candidate, "dead", dead_reason)
                 await self._unsubscribe_token_trades(mint)
                 continue
 
@@ -965,8 +1130,7 @@ class OnChainBot:
                 await self._attempt_entry(candidate)
 
             if candidate_age > MAX_CANDIDATE_AGE_SECONDS and candidate.status not in {"bought"}:
-                candidate.status = "expired"
-                candidate.decision_reason = candidate.decision_reason or "janela de oportunidade expirou"
+                self._set_candidate_status(candidate, "expired", candidate.decision_reason or "janela de oportunidade expirou")
                 await self._unsubscribe_token_trades(mint)
 
     async def _handle_ws_message(self, data: Dict):
@@ -1006,6 +1170,10 @@ class OnChainBot:
                     "unique_recent_buyers": candidate.unique_recent_buyers,
                     "momentum_percent": round(candidate.momentum_percent, 2),
                     "buy_sell_ratio": round(candidate.buy_sell_ratio, 2),
+                    "security_score": round(candidate.security_score, 2),
+                    "mint_authority_renounced": candidate.mint_authority_renounced,
+                    "freeze_authority_disabled": candidate.freeze_authority_disabled,
+                    "audit_flags": candidate.audit_flags,
                     "score_breakdown": candidate.score_breakdown,
                 }
             )

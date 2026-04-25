@@ -63,6 +63,15 @@ def get_active_trades():
     return jsonify(mock_data["active_trades"])
 
 
+@bot_bp.route("/candidates", methods=["GET"])
+@cross_origin()
+def get_candidates():
+    if BOT_AVAILABLE:
+        state = get_bot_state()
+        return jsonify(state.get("candidate_watchlist", []))
+    return jsonify([])
+
+
 @bot_bp.route("/start", methods=["POST"])
 @cross_origin()
 def start_bot_route():
@@ -124,6 +133,15 @@ def get_statistics():
         "unrealized_pnl_percent": 0.0,
         "daily_loss_sol": 0.0,
     })
+
+
+@bot_bp.route("/optimizer", methods=["GET"])
+@cross_origin()
+def get_optimizer_report():
+    if BOT_AVAILABLE:
+        stats = get_bot_statistics()
+        return jsonify(stats.get("optimizer_report", {}))
+    return jsonify({})
 
 
 @bot_bp.route("/history", methods=["GET"])

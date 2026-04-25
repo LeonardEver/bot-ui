@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 import requests
+from env_loader import load_local_env
+
+load_local_env(os.path.dirname(__file__))
 
 
 @dataclass

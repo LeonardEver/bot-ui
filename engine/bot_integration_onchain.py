@@ -11,7 +11,8 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(__file__))
 
 try:
-    from pump_bot_onchain import OnChainBot
+    from pump_bot_onchain import OnChainBot, DB_PATH
+    from quant_optimizer import TradeQuantOptimizer
     print("[OK] Bot on-chain carregado com sucesso!")
 except ImportError as e:
     print(f"[ERRO] Falha ao importar pump_bot_onchain: {e}")
@@ -21,6 +22,7 @@ except ImportError as e:
 trading_bot = None
 bot_thread = None
 bot_running = False
+trade_optimizer = TradeQuantOptimizer(DB_PATH)
 
 
 def init_bot():
@@ -81,6 +83,7 @@ def get_bot_config():
 
 
 def get_bot_state():
+    optimization = trade_optimizer.analyze().to_dict()
     if trading_bot is None:
         return {
             "running": False,
@@ -89,8 +92,13 @@ def get_bot_state():
             "execution_mode": "paper",
             "config": {},
             "candidate_watchlist": [],
+            "optimizer_report": optimization,
+            "execution_latency": {
+                "avg_launch_to_entry_ms": optimization.get("avg_launch_to_entry_ms", 0.0),
+                "avg_buy_submit_latency_ms": optimization.get("avg_buy_submit_latency_ms", 0.0),
+                "avg_sell_submit_latency_ms": optimization.get("avg_sell_submit_latency_ms", 0.0),
+            },
         }
-
     stats = trading_bot.get_statistics()
 
     active_trades = {}
@@ -108,6 +116,11 @@ def get_bot_state():
             "buy_signature": position.buy_signature,
             "status": position.status,
             "candidate_score": position.candidate_score,
+            "launch_to_entry_ms": position.launch_to_entry_ms,
+            "tx_submit_latency_ms": position.tx_submit_latency_ms,
+            "execution_endpoint": position.execution_endpoint,
+            "execution_via": position.execution_via,
+            "audit_flags": position.audit_flags,
             "last_update_at": position.last_update_at,
         }
 
@@ -130,6 +143,12 @@ def get_bot_state():
             "sell_signature": trade.get("sell_signature"),
             "candidate_score": trade.get("candidate_score"),
             "exit_reason": trade.get("exit_reason"),
+            "launch_to_entry_ms": trade.get("launch_to_entry_ms", 0),
+            "buy_submit_latency_ms": trade.get("buy_submit_latency_ms", 0),
+            "sell_submit_latency_ms": trade.get("sell_submit_latency_ms", 0),
+            "execution_endpoint": trade.get("execution_endpoint", ""),
+            "execution_via": trade.get("execution_via", ""),
+            "audit_flags": trade.get("audit_flags", []),
             "paper_trade": trade.get("paper_trade", False),
         })
 
@@ -154,21 +173,30 @@ def get_bot_state():
         "win_rate_percent": stats.get("win_rate_percent", 0.0),
         "config": trading_bot.get_config(),
         "candidate_watchlist": trading_bot.get_candidate_snapshots(limit=12),
+        "execution_latency": {
+            "avg_launch_to_entry_ms": optimization.get("avg_launch_to_entry_ms", 0.0),
+            "avg_buy_submit_latency_ms": optimization.get("avg_buy_submit_latency_ms", 0.0),
+            "avg_sell_submit_latency_ms": optimization.get("avg_sell_submit_latency_ms", 0.0),
+        },
+        "optimizer_report": optimization,
         "timestamp": datetime.now().isoformat(),
     }
 
 
 def get_bot_statistics():
+    optimization = trade_optimizer.analyze().to_dict()
     if trading_bot is None:
         return {
             "status": "not_initialized",
             "trades_total": 0,
             "execution_mode": "paper",
+            "optimizer_report": optimization,
         }
 
     stats = trading_bot.get_statistics()
     stats["execution_mode"] = "paper" if trading_bot.paper_trading else "real"
     stats["candidate_watchlist"] = trading_bot.get_candidate_snapshots(limit=12)
+    stats["optimizer_report"] = optimization
     return stats
 
 
